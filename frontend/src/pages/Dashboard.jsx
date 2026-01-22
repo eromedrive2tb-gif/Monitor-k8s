@@ -145,6 +145,7 @@ const Dashboard = () => {
       setLoading(true);
       addLog('Inicializando dashboard...', 'info');
       await checkHealth();
+      await getQueueStats();
       setLoading(false);
     };
 
@@ -170,9 +171,12 @@ const Dashboard = () => {
       <ControlPanel
         health={health}
         stats={stats}
+        queueStats={queueStats}
         logs={logs}
         onStartScan={handleStartScan}
+        onTestConnection={handleTestConnection}
         isRunning={isRunning}
+        isTestingConnection={isTestingConnection}
       />
     </MainLayout>
   );
