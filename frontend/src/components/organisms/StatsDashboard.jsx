@@ -1,8 +1,8 @@
 import React from 'react';
 import StatGroup from '../molecules/StatGroup';
-import { Image, FileX, Scan, AlertTriangle } from 'lucide-react';
+import { Image, FileX, Scan, AlertTriangle, MessageCircle } from 'lucide-react';
 
-const StatsDashboard = ({ stats }) => {
+const StatsDashboard = ({ stats, queueStats }) => {
   const metrics = [
     {
       label: 'Total Escaneado',
@@ -21,6 +21,12 @@ const StatsDashboard = ({ stats }) => {
       value: stats?.files_ignored || 0,
       icon: FileX,
       color: 'yellow'
+    },
+    {
+      label: 'Mensagens na Fila',
+      value: queueStats?.message_count || 0,
+      icon: MessageCircle,
+      color: 'purple'
     },
     {
       label: 'Erros',
