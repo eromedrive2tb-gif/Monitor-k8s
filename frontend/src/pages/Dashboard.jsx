@@ -121,6 +121,9 @@ const Dashboard = () => {
         }
         
         toast.success(`Processamento concluído! ${scanStats.images_sent} imagens enviadas para a fila.`);
+        
+        // Atualizar estatísticas da fila após scan
+        await getQueueStats();
       } else if (scanStats.status === 'error') {
         addLog(`Erro durante a varredura: ${scanStats.error_message}`, 'error');
         toast.error('Erro durante o processamento');
