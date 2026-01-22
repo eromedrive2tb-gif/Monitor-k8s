@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -6,13 +6,17 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
-from typing import List
+from typing import List, Dict
 import uuid
 from datetime import datetime, timezone
 
+from services.s3_service import S3Service
+from services.rabbitmq_service import RabbitMQService
+from services.curation_job import CurationOrchestrator
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
+load_dotenv(ROOT_DIR.parent / '.env')
 
 # MongoDB connection
 mongo_url = os.environ['MONGO_URL']
@@ -24,6 +28,23 @@ app = FastAPI()
 
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
+
+# Initialize services
+s3_service = S3Service(
+    access_key=os.environ['DO_SPACES_KEY'],
+    secret_key=os.environ['DO_SPACES_SECRET'],
+    endpoint=os.environ['DO_SPACES_ENDPOINT'],
+    region=os.environ['DO_SPACES_REGION'],
+    bucket=os.environ['DO_SPACES_BUCKET']
+)
+
+rabbitmq_service = RabbitMQService(
+    host=os.environ['RABBITMQ_HOST'],
+    port=int(os.environ['RABBITMQ_PORT']),
+    username=os.environ['RABBITMQ_USER'],
+    password=os.environ['RABBITMQ_PASS'],
+    queue_name=os.environ['RABBITMQ_QUEUE']
+)
 
 
 # Define Models
