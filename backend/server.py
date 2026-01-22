@@ -87,6 +87,51 @@ async def get_status_checks():
     
     return status_checks
 
+# CurationOps API Routes
+
+@api_router.get("/health")
+async def check_health():
+    """Check health status of S3 and RabbitMQ services"""
+    s3_status = await s3_service.test_connection()
+    rabbitmq_status = await rabbitmq_service.test_connection()
+    
+    return {
+        "s3": {
+            "status": "connected" if s3_status else "disconnected",
+            "bucket": os.environ['DO_SPACES_BUCKET']
+        },
+        "rabbitmq": {
+            "status": "connected" if rabbitmq_status else "disconnected",
+            "queue": os.environ['RABBITMQ_QUEUE']
+        },
+        "overall": "healthy" if (s3_status and rabbitmq_status) else "degraded"
+    }
+
+@api_router.post("/scan/start")
+async def start_curation_scan():
+    """Start the curation scanning process"""
+    try:
+        orchestrator = CurationOrchestrator(s3_service, rabbitmq_service)
+        stats = await orchestrator.run_curation_scan()
+        
+        # Save scan results to MongoDB
+        scan_record = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "stats": stats
+        }
+        await db.scan_history.insert_one(scan_record)
+        
+        return stats
+    except Exception as e:
+        logger.error(f"Scan failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/scan/history")
+async def get_scan_history():
+    """Get recent scan history"""
+    history = await db.scan_history.find({}, {"_id": 0}).sort("timestamp", -1).limit(10).to_list(10)
+    return history
+
 # Include the router in the main app
 app.include_router(api_router)
 
