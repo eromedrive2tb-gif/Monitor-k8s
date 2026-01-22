@@ -132,6 +132,49 @@ async def get_scan_history():
     history = await db.scan_history.find({}, {"_id": 0}).sort("timestamp", -1).limit(10).to_list(10)
     return history
 
+@api_router.post("/health/test")
+async def test_connection_manual():
+    """Manual connection test for both services"""
+    try:
+        s3_status = await s3_service.test_connection()
+        rabbitmq_status = await rabbitmq_service.test_connection()
+        
+        result = {
+            "s3": {
+                "status": "connected" if s3_status else "disconnected",
+                "bucket": os.environ['DO_SPACES_BUCKET'],
+                "tested_at": datetime.now(timezone.utc).isoformat()
+            },
+            "rabbitmq": {
+                "status": "connected" if rabbitmq_status else "disconnected",
+                "queue": os.environ['RABBITMQ_QUEUE'],
+                "tested_at": datetime.now(timezone.utc).isoformat()
+            },
+            "overall": "healthy" if (s3_status and rabbitmq_status) else "degraded"
+        }
+        
+        logger.info(f"Manual connection test completed: {result['overall']}")
+        return result
+    except Exception as e:
+        logger.error(f"Manual connection test failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/queue/stats")
+async def get_queue_stats():
+    """Get RabbitMQ queue statistics"""
+    try:
+        message_count = await rabbitmq_service.get_queue_message_count()
+        await rabbitmq_service.disconnect()
+        
+        return {
+            "queue_name": os.environ['RABBITMQ_QUEUE'],
+            "message_count": message_count,
+            "timestamp": datetime.now(timezone.utc).isoformat()
+        }
+    except Exception as e:
+        logger.error(f"Failed to get queue stats: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 # Include the router in the main app
 app.include_router(api_router)
 
