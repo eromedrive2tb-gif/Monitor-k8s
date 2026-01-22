@@ -10,8 +10,10 @@ const API = `${BACKEND_URL}/api`;
 const Dashboard = () => {
   const [health, setHealth] = useState(null);
   const [stats, setStats] = useState(null);
+  const [queueStats, setQueueStats] = useState(null);
   const [logs, setLogs] = useState([]);
   const [isRunning, setIsRunning] = useState(false);
+  const [isTestingConnection, setIsTestingConnection] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Format timestamp
@@ -40,6 +42,51 @@ const Dashboard = () => {
       console.error('Health check failed:', error);
       addLog('Falha ao verificar status dos serviços', 'error');
       toast.error('Erro ao verificar status dos serviços');
+    }
+  };
+
+  // Get queue statistics
+  const getQueueStats = async () => {
+    try {
+      const response = await axios.get(`${API}/queue/stats`);
+      setQueueStats(response.data);
+      addLog(`Fila '${response.data.queue_name}' possui ${response.data.message_count} mensagens`, 'info');
+    } catch (error) {
+      console.error('Failed to get queue stats:', error);
+      addLog('Falha ao obter estatísticas da fila', 'error');
+    }
+  };
+
+  // Manual connection test
+  const handleTestConnection = async () => {
+    setIsTestingConnection(true);
+    addLog('Iniciando teste de conexão manual...', 'info');
+    toast.info('Testando conexões...');
+
+    try {
+      addLog('Testando conexão com DigitalOcean Spaces...', 'info');
+      addLog('Testando conexão com RabbitMQ...', 'info');
+      
+      const response = await axios.post(`${API}/health/test`);
+      setHealth(response.data);
+      
+      if (response.data.overall === 'healthy') {
+        addLog('✓ Teste concluído: Todas as conexões estão funcionando', 'success');
+        toast.success('Conexões testadas com sucesso!');
+        
+        // Atualizar estatísticas da fila após teste bem-sucedido
+        await getQueueStats();
+      } else {
+        addLog('✗ Teste concluído: Algumas conexões falharam', 'error');
+        toast.warning('Algumas conexões falharam no teste');
+      }
+      
+    } catch (error) {
+      console.error('Connection test failed:', error);
+      addLog(`✗ Erro no teste de conexão: ${error.message}`, 'error');
+      toast.error('Falha no teste de conexão');
+    } finally {
+      setIsTestingConnection(false);
     }
   };
 
