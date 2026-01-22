@@ -74,6 +74,23 @@ class RabbitMQService:
             logger.error(f"Failed to publish message: {str(e)}")
             return False
     
+    async def get_queue_message_count(self) -> int:
+        """Get the number of messages currently in the queue"""
+        try:
+            if not self.channel:
+                await self.connect()
+            
+            # Declare queue passively to get stats without modifying it
+            queue_state = self.channel.queue_declare(queue=self.queue_name, durable=True, passive=False)
+            message_count = queue_state.method.message_count
+            
+            logger.info(f"Queue '{self.queue_name}' has {message_count} messages")
+            return message_count
+            
+        except Exception as e:
+            logger.error(f"Failed to get queue message count: {str(e)}")
+            return 0
+    
     async def disconnect(self):
         """Close RabbitMQ connection"""
         try:
