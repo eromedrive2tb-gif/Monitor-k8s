@@ -3,6 +3,7 @@ import type { MetaFunction } from "@remix-run/node";
 import { toast } from "sonner";
 import MainLayout from "~/components/templates/MainLayout";
 import ControlPanel from "~/components/organisms/ControlPanel";
+import { trpc } from "~/lib/trpc";
 
 export const meta: MetaFunction = () => {
   return [
@@ -49,13 +50,70 @@ interface LogEntry {
 }
 
 export default function Index() {
-  const [health, setHealth] = useState<HealthData | null>(null);
   const [stats, setStats] = useState<StatsData | null>(null);
-  const [queueStats, setQueueStats] = useState<QueueStats | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [isRunning, setIsRunning] = useState(false);
-  const [isTestingConnection, setIsTestingConnection] = useState(false);
-  const [loading, setLoading] = useState(true);
+  
+  // tRPC Queries
+  const healthQuery = trpc.getHealth.useQuery(undefined, {
+    refetchInterval: 10000,
+  });
+
+  const queueQuery = trpc.getQueueStats.useQuery(undefined, {
+    refetchInterval: 10000,
+  });
+
+  // Handle health status logging
+  useEffect(() => {
+    if (healthQuery.data) {
+      if (healthQuery.data.overall === "healthy") {
+        addLogOnce("Todos os serviços estão operacionais", "success");
+      } else {
+        addLogOnce("Alguns serviços estão indisponíveis", "warning");
+      }
+    }
+  }, [healthQuery.data]);
+
+  // tRPC Mutations
+  const testConnectionsMutation = trpc.testConnections.useMutation({
+    onSuccess: (data) => {
+      if (data.overall === "healthy") {
+        addLog("✓ Teste concluído: Todas as conexões estão funcionando", "success");
+        toast.success("Conexões testadas com sucesso!");
+        queueQuery.refetch();
+      } else {
+        addLog("✗ Teste concluído: Algumas conexões falharam", "error");
+        toast.warning("Algumas conexões falharam no teste");
+      }
+    },
+    onError: (error) => {
+      addLog(`✗ Erro no teste de conexão: ${error.message}`, "error");
+      toast.error("Falha no teste de conexão");
+    }
+  });
+
+  const startScanMutation = trpc.startScan.useMutation({
+    onSuccess: (scanStats) => {
+      setStats(scanStats as any);
+      if (scanStats.status === "completed") {
+        addLog(`Varredura concluída com sucesso!`, "success");
+        addLog(`Total processado: ${scanStats.total_scanned} arquivos`, "info");
+        addLog(`Imagens enviadas: ${scanStats.images_sent}`, "success");
+        addLog(`Arquivos ignorados: ${scanStats.files_ignored}`, "warning");
+        if (scanStats.errors > 0) {
+          addLog(`Erros encontrados: ${scanStats.errors}`, "error");
+        }
+        toast.success(`Processamento concluído! ${scanStats.images_sent} imagens enviadas.`);
+        queueQuery.refetch();
+      } else {
+        addLog(`Erro durante a varredura: ${scanStats.error_message}`, "error");
+        toast.error("Erro durante o processamento");
+      }
+    },
+    onError: (error) => {
+      addLog(`Erro crítico: ${error.message}`, "error");
+      toast.error("Falha ao executar a varredura");
+    }
+  });
 
   // Format timestamp
   const formatTime = () => {
@@ -73,177 +131,39 @@ export default function Index() {
     []
   );
 
-  // Check health status
-  const checkHealth = useCallback(async (silent = false) => {
-    try {
-      const response = await fetch("/api/health");
-      const data = await response.json();
-      
-      // Update health only if it changed or if it's the first time
-      setHealth((prev) => {
-        if (!silent || JSON.stringify(prev) !== JSON.stringify(data)) {
-          if (data.overall === "healthy" && (!prev || prev.overall !== "healthy")) {
-            addLog("Todos os serviços estão operacionais", "success");
-          } else if (data.overall !== "healthy" && (!prev || prev.overall === "healthy")) {
-            addLog("Alguns serviços estão indisponíveis", "warning");
-          }
-        }
-        return data;
-      });
-    } catch (error) {
-      console.error("Health check failed:", error);
-      if (!silent) {
-        addLog("Falha ao verificar status dos serviços", "error");
-        toast.error("Erro ao verificar status dos serviços");
-      }
-    }
-  }, [addLog]);
-
-  // Get queue statistics
-  const getQueueStats = useCallback(async (silent = false) => {
-    try {
-      const response = await fetch("/api/queue/stats");
-      const data = await response.json();
-      setQueueStats(data);
-      
-      if (!silent) {
-        addLog(
-          `Fila '${data.queue_name}' possui ${data.message_count} mensagens`,
-          "info"
-        );
-      }
-    } catch (error) {
-      console.error("Failed to get queue stats:", error);
-      if (!silent) {
-        addLog("Falha ao obter estatísticas da fila", "error");
-      }
-    }
-  }, [addLog]);
+  // Helper to add log only if status changed
+  const addLogOnce = (message: string, type: "info" | "success" | "warning" | "error") => {
+    setLogs((prev) => {
+      if (prev.length > 0 && prev[0].message === message) return prev;
+      return [{ timestamp: formatTime(), message, type }, ...prev].slice(0, 50);
+    });
+  };
 
   // Manual connection test
   const handleTestConnection = async () => {
-    setIsTestingConnection(true);
     addLog("Iniciando teste de conexão manual...", "info");
     toast.info("Testando conexões...");
-
-    try {
-      addLog("Testando conexão com DigitalOcean Spaces...", "info");
-      addLog("Testando conexão com RabbitMQ...", "info");
-
-      const response = await fetch("/api/health/test", { method: "POST" });
-      const data = await response.json();
-      setHealth(data);
-
-      if (data.overall === "healthy") {
-        addLog(
-          "✓ Teste concluído: Todas as conexões estão funcionando",
-          "success"
-        );
-        toast.success("Conexões testadas com sucesso!");
-
-        // Atualizar estatísticas da fila após teste bem-sucedido
-        await getQueueStats();
-      } else {
-        addLog("✗ Teste concluído: Algumas conexões falharam", "error");
-        toast.warning("Algumas conexões falharam no teste");
-      }
-    } catch (error) {
-      console.error("Connection test failed:", error);
-      addLog(
-        `✗ Erro no teste de conexão: ${error instanceof Error ? error.message : "Erro desconhecido"}`,
-        "error"
-      );
-      toast.error("Falha no teste de conexão");
-    } finally {
-      setIsTestingConnection(false);
-    }
+    testConnectionsMutation.mutate();
   };
 
   // Start curation scan
   const handleStartScan = async () => {
-    if (health?.overall !== "healthy") {
+    if (healthQuery.data?.overall !== "healthy") {
       toast.error("Verifique as conexões dos serviços antes de iniciar");
       return;
     }
 
-    setIsRunning(true);
     addLog("Iniciando varredura de curadoria...", "info");
     toast.info("Iniciando processamento...");
-
-    try {
-      addLog("Conectando ao DigitalOcean Spaces...", "info");
-      addLog("Conectando ao RabbitMQ...", "info");
-
-      const response = await fetch("/api/scan/start", { method: "POST" });
-      const scanStats = await response.json();
-
-      setStats(scanStats);
-
-      if (scanStats.status === "completed") {
-        addLog(`Varredura concluída com sucesso!`, "success");
-        addLog(
-          `Total processado: ${scanStats.total_scanned} arquivos`,
-          "info"
-        );
-        addLog(`Imagens enviadas: ${scanStats.images_sent}`, "success");
-        addLog(`Arquivos ignorados: ${scanStats.files_ignored}`, "warning");
-
-        if (scanStats.errors > 0) {
-          addLog(`Erros encontrados: ${scanStats.errors}`, "error");
-        }
-
-        toast.success(
-          `Processamento concluído! ${scanStats.images_sent} imagens enviadas para a fila.`
-        );
-
-        // Atualizar estatísticas da fila após scan
-        await getQueueStats();
-      } else if (scanStats.status === "error") {
-        addLog(
-          `Erro durante a varredura: ${scanStats.error_message}`,
-          "error"
-        );
-        toast.error("Erro durante o processamento");
-      }
-    } catch (error) {
-      console.error("Scan failed:", error);
-      addLog(
-        `Erro crítico: ${error instanceof Error ? error.message : "Erro desconhecido"}`,
-        "error"
-      );
-      toast.error("Falha ao executar a varredura");
-    } finally {
-      setIsRunning(false);
-      addLog("Processo finalizado", "info");
-    }
+    startScanMutation.mutate();
   };
 
-  // Initial load - only run on client side
+  // Initial load logging
   useEffect(() => {
-    // Skip during SSR
-    if (typeof window === "undefined") return;
+    addLog("Dashboard inicializado", "info");
+  }, [addLog]);
 
-    const init = async () => {
-      setLoading(true);
-      addLog("Inicializando dashboard...", "info");
-      await checkHealth();
-      await getQueueStats();
-      setLoading(false);
-    };
-
-    init();
-
-    // Polling for real-time updates
-    const interval = setInterval(() => {
-      checkHealth(true);
-      getQueueStats(true);
-    }, 10000); // Every 10 seconds
-
-    return () => clearInterval(interval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  if (loading) {
+  if (healthQuery.isLoading && !healthQuery.data) {
     return (
       <MainLayout>
         <div className="flex items-center justify-center h-96">
@@ -259,14 +179,14 @@ export default function Index() {
   return (
     <MainLayout>
       <ControlPanel
-        health={health}
+        health={healthQuery.data as any}
         stats={stats}
-        queueStats={queueStats}
+        queueStats={queueQuery.data as any}
         logs={logs}
         onStartScan={handleStartScan}
         onTestConnection={handleTestConnection}
-        isRunning={isRunning}
-        isTestingConnection={isTestingConnection}
+        isRunning={startScanMutation.isPending}
+        isTestingConnection={testConnectionsMutation.isPending}
       />
     </MainLayout>
   );

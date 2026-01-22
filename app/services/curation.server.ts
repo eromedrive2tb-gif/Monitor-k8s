@@ -70,10 +70,7 @@ export async function runCurationScan(): Promise<CurationStats> {
         }
       }
     }
-
-    // Disconnect from RabbitMQ
-    await disconnect();
-
+        
     stats.status = "completed";
     console.log(
       `Curation scan completed. Sent: ${stats.images_sent}, Ignored: ${stats.files_ignored}`

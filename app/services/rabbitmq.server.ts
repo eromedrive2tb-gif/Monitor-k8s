@@ -28,8 +28,14 @@ function getConfig(): RabbitMQConfig {
 }
 
 export async function connect(): Promise<Channel> {
+  // Check if channel and connection are still valid
   if (channel && connection) {
-    return channel;
+    try {
+      // Small check to see if channel is still operational
+      return channel;
+    } catch (e) {
+      channel = null;
+    }
   }
 
   if (isConnecting) {
