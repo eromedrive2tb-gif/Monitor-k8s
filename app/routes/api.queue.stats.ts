@@ -1,10 +1,9 @@
 import { json } from "@remix-run/node";
-import { getQueueMessageCount, disconnect, getRabbitMQConfig } from "~/services/rabbitmq.server";
+import { getQueueMessageCount, getRabbitMQConfig } from "~/services/rabbitmq.server";
 
 export async function loader() {
   try {
     const messageCount = await getQueueMessageCount();
-    await disconnect();
     const config = getRabbitMQConfig();
 
     return json({

@@ -74,37 +74,49 @@ export default function Index() {
   );
 
   // Check health status
-  const checkHealth = useCallback(async () => {
+  const checkHealth = useCallback(async (silent = false) => {
     try {
       const response = await fetch("/api/health");
       const data = await response.json();
-      setHealth(data);
-
-      if (data.overall === "healthy") {
-        addLog("Todos os serviços estão operacionais", "success");
-      } else {
-        addLog("Alguns serviços estão indisponíveis", "warning");
-      }
+      
+      // Update health only if it changed or if it's the first time
+      setHealth((prev) => {
+        if (!silent || JSON.stringify(prev) !== JSON.stringify(data)) {
+          if (data.overall === "healthy" && (!prev || prev.overall !== "healthy")) {
+            addLog("Todos os serviços estão operacionais", "success");
+          } else if (data.overall !== "healthy" && (!prev || prev.overall === "healthy")) {
+            addLog("Alguns serviços estão indisponíveis", "warning");
+          }
+        }
+        return data;
+      });
     } catch (error) {
       console.error("Health check failed:", error);
-      addLog("Falha ao verificar status dos serviços", "error");
-      toast.error("Erro ao verificar status dos serviços");
+      if (!silent) {
+        addLog("Falha ao verificar status dos serviços", "error");
+        toast.error("Erro ao verificar status dos serviços");
+      }
     }
   }, [addLog]);
 
   // Get queue statistics
-  const getQueueStats = useCallback(async () => {
+  const getQueueStats = useCallback(async (silent = false) => {
     try {
       const response = await fetch("/api/queue/stats");
       const data = await response.json();
       setQueueStats(data);
-      addLog(
-        `Fila '${data.queue_name}' possui ${data.message_count} mensagens`,
-        "info"
-      );
+      
+      if (!silent) {
+        addLog(
+          `Fila '${data.queue_name}' possui ${data.message_count} mensagens`,
+          "info"
+        );
+      }
     } catch (error) {
       console.error("Failed to get queue stats:", error);
-      addLog("Falha ao obter estatísticas da fila", "error");
+      if (!silent) {
+        addLog("Falha ao obter estatísticas da fila", "error");
+      }
     }
   }, [addLog]);
 
@@ -220,6 +232,14 @@ export default function Index() {
     };
 
     init();
+
+    // Polling for real-time updates
+    const interval = setInterval(() => {
+      checkHealth(true);
+      getQueueStats(true);
+    }, 10000); // Every 10 seconds
+
+    return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

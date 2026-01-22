@@ -1,7 +1,8 @@
-import amqplib, { Connection, Channel } from "amqplib";
+import amqplib, { Channel } from "amqplib";
 
-let connection: Connection | null = null;
+let connection: any = null;
 let channel: Channel | null = null;
+let isConnecting = false;
 
 interface RabbitMQConfig {
   host: string;
@@ -13,40 +14,78 @@ interface RabbitMQConfig {
 
 function getConfig(): RabbitMQConfig {
   return {
-    host: process.env.RABBITMQ_HOST || "localhost",
-    port: parseInt(process.env.RABBITMQ_PORT || "5672", 10),
-    username: process.env.RABBITMQ_USER || "guest",
-    password: process.env.RABBITMQ_PASS || "guest",
-    queue: process.env.RABBITMQ_QUEUE || "default_queue",
+    // @ts-ignore
+    host: (typeof process !== "undefined" ? process.env.RABBITMQ_HOST : "") || "localhost",
+    // @ts-ignore
+    port: parseInt((typeof process !== "undefined" ? process.env.RABBITMQ_PORT : "") || "5672", 10),
+    // @ts-ignore
+    username: (typeof process !== "undefined" ? process.env.RABBITMQ_USER : "") || "guest",
+    // @ts-ignore
+    password: (typeof process !== "undefined" ? process.env.RABBITMQ_PASS : "") || "guest",
+    // @ts-ignore
+    queue: (typeof process !== "undefined" ? process.env.RABBITMQ_QUEUE : "") || "default_queue",
   };
 }
 
-export async function connect(): Promise<void> {
-  if (connection && channel) return;
+export async function connect(): Promise<Channel> {
+  if (channel && connection) {
+    return channel;
+  }
 
+  if (isConnecting) {
+    // Wait for the existing connection attempt to complete
+    while (isConnecting) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (channel) return channel;
+    }
+  }
+
+  isConnecting = true;
   const config = getConfig();
   const url = `amqp://${config.username}:${config.password}@${config.host}:${config.port}`;
 
   try {
-    connection = await amqplib.connect(url, {
+    const conn = await amqplib.connect(url, {
       heartbeat: 60,
     });
+    connection = conn;
 
-    channel = await connection.createChannel();
-    await channel.assertQueue(config.queue, { durable: true });
+    connection.on("error", (err: any) => {
+      console.error("RabbitMQ connection error:", err);
+      connection = null;
+      channel = null;
+    });
+
+    connection.on("close", () => {
+      console.log("RabbitMQ connection closed");
+      connection = null;
+      channel = null;
+    });
+
+    const chan = await connection.createChannel();
+    channel = chan;
+    await chan.assertQueue(config.queue, { durable: true });
 
     console.log(`Connected to RabbitMQ at ${config.host}:${config.port}`);
+    return chan;
   } catch (error) {
     console.error("Failed to connect to RabbitMQ:", error);
+    connection = null;
+    channel = null;
     throw error;
+  } finally {
+    isConnecting = false;
   }
 }
 
 export async function testRabbitMQConnection(): Promise<boolean> {
   try {
     await connect();
-    await disconnect();
-    return true;
+    // Verificamos se o canal ainda está ativo
+    if (channel) {
+      return true;
+    }
+    return false;
   } catch (error) {
     console.error("RabbitMQ connection test failed:", error);
     return false;
@@ -55,13 +94,12 @@ export async function testRabbitMQConnection(): Promise<boolean> {
 
 export async function publishMessage(message: object): Promise<boolean> {
   try {
-    if (!channel) {
-      await connect();
-    }
-
+    const activeChannel = await connect();
     const config = getConfig();
-    const success = channel!.sendToQueue(
+    
+    const success = activeChannel.sendToQueue(
       config.queue,
+      // @ts-ignore
       Buffer.from(JSON.stringify(message)),
       { persistent: true }
     );
@@ -75,18 +113,21 @@ export async function publishMessage(message: object): Promise<boolean> {
 
 export async function getQueueMessageCount(): Promise<number> {
   try {
-    if (!channel) {
-      await connect();
-    }
-
+    const activeChannel = await connect();
     const config = getConfig();
-    const queueInfo = await channel!.assertQueue(config.queue, { durable: true });
+    
+    const queueInfo = await activeChannel.checkQueue(config.queue);
     const messageCount = queueInfo.messageCount;
 
     console.log(`Queue '${config.queue}' has ${messageCount} messages`);
     return messageCount;
   } catch (error) {
     console.error("Failed to get queue message count:", error);
+    // If it fails with "Channel ended", reset the connection for next attempt
+    if (error instanceof Error && error.message.includes("Channel ended")) {
+      channel = null;
+      connection = null;
+    }
     return 0;
   }
 }
