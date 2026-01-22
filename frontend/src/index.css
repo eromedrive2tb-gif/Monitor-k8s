@@ -54,9 +54,6 @@ code {
         @apply bg-background text-foreground;
     }
 }
-        @apply bg-background text-foreground;
-    }
-}
 
 @layer base {
     [data-debug-wrapper="true"] {
