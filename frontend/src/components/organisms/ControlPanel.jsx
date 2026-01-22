@@ -4,7 +4,7 @@ import InfrastructurePanel from './InfrastructurePanel';
 import StatsDashboard from './StatsDashboard';
 import LiveLogViewer from './LiveLogViewer';
 
-const ControlPanel = ({ health, stats, logs, onStartScan, isRunning }) => {
+const ControlPanel = ({ health, stats, queueStats, logs, onStartScan, onTestConnection, isRunning, isTestingConnection }) => {
   const canStart = health?.s3?.status === 'connected' && health?.rabbitmq?.status === 'connected';
 
   return (
@@ -15,9 +15,13 @@ const ControlPanel = ({ health, stats, logs, onStartScan, isRunning }) => {
         canStart={canStart}
       />
       
-      <InfrastructurePanel health={health} />
+      <InfrastructurePanel 
+        health={health} 
+        onTestConnection={onTestConnection}
+        isTestingConnection={isTestingConnection}
+      />
       
-      <StatsDashboard stats={stats} />
+      <StatsDashboard stats={stats} queueStats={queueStats} />
       
       <LiveLogViewer logs={logs} />
     </div>
